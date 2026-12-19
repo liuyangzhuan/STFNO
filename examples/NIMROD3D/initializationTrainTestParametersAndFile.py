@@ -21,24 +21,36 @@ from stfno.stfno_2d import FNO2d_global
 from stfno.fno_2d_baseline import FNO2d_glob_orig
 from stfno.stfno_3d import FNO2d_NIMRODglobal_3D
 from stfno.fno_3d_baseline import FNO2d_glob_orig_3D
-def initializationTrainTestParametersFile( 
+# Avoid a bare "from utils import *" which may not be available on every PYTHONPATH.
+# Utilities are provided via the package namespace above (stfno.utilities3).
+try:
+    from torchinfo import summary
+except Exception:
+    def summary(model, input_size=None, **kwargs):
+        print("torchinfo not available; skipping detailed model summary (install torchinfo to enable).")
+        return
+def initializationTrainTestParametersFile(
         sub_fieldlist_parm_eq_vector_train_global_lst_i_ii, j_fieldlist_parm_eq_vector_train_global_lst_i,
         data_read_global,
         train_a_range,train_u_range,test_a_range,test_u_range,
         ntrain,ntest,
         S,S_r,S_theta , T_in,T_out, T_in_steadystate,
-        if_IncludeSteadyState, 
+        if_IncludeSteadyState,
         n_beg, startofpatternlist_i_file_no_in_SelectData,
         if_model_Nimrod_STFNO_global,
-        if_model_jit_torchCompile, 
+        if_model_jit_torchCompile,
         i_fieldlist_parm_eq_vector_train_global_lst, fieldlist_parm_eq_vector_train_global_lst_i_j ,
         ii_sub_fieldlist_parm_eq_vector_train_global_lst_i,
         modes, width,
         batch_size,number_of_layers, learning_rate,iterations,
-        input_parameter_order, 
-        mWidth_input_parameters, 
+        input_parameter_order,
+        mWidth_input_parameters,
         nWidth_output_parameters,
         if_3D,S_n_phi,
+    factorization_type, factorization_rank,
+    ft_implementation,
+    quantize_last_ndims,
+    operator_type,
         sum_vector_a_elements_i_iter, sum_vector_u_elements_i_iter,
         strn_epochs_dump_path_file6,
         strn_epochs_dump_path_file5,
@@ -48,8 +60,9 @@ def initializationTrainTestParametersFile(
         strn_epochs_dump_path_file1,
         train_loader ,test_loader,
         model,optimizer,scheduler,
-        count_params_model,model_save_path
-        ):
+        count_params_model,model_save_path,
+        output_base_dir,
+        bit_ordering='serial'):
     sum_vector_a_elements_i_iter =  len(sub_fieldlist_parm_eq_vector_train_global_lst_i_ii[j_fieldlist_parm_eq_vector_train_global_lst_i][0])
     train_a_global = torch.zeros(ntrain,sum_vector_a_elements_i_iter,S_r,S_theta,S_n_phi,T_in)
     test_a_global  = torch.zeros(ntest, sum_vector_a_elements_i_iter,S_r,S_theta,S_n_phi,T_in)
@@ -200,21 +213,76 @@ def initializationTrainTestParametersFile(
     if if_model_jit_torchCompile:
         torch._dynamo.reset()
 
+    # Tensor compression configuration for memory reduction
+    factorization = factorization_type    # Options: 'dense', 'tt', 'qtt'
+    rank = factorization_rank              # Integer TT/QTT rank
+    
+    # Select device and allow fallback from CUDA OOM to CPU
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    # Diagnostics: print device/GPU information to confirm execution path
+    try:
+        cuda_visible = os.environ.get('CUDA_VISIBLE_DEVICES', '')
+        print(f"Device selection: {device} | torch.cuda.is_available()={torch.cuda.is_available()} | CUDA_VISIBLE_DEVICES='{cuda_visible}')")
+        if device.type == 'cuda':
+            try:
+                idx = torch.cuda.current_device()
+            except Exception:
+                idx = 0
+            try:
+                props = torch.cuda.get_device_properties(idx)
+                print(f"GPU[{idx}]: name='{props.name}', capability={props.major}.{props.minor}, multiprocessors={props.multi_processor_count}")
+            except Exception as e:
+                print(f"GPU properties unavailable: {e}")
+            try:
+                print(f"CUDA runtime: {getattr(torch.version, 'cuda', 'unknown')}, cuDNN: {torch.backends.cudnn.version()}")
+            except Exception:
+                pass
+    except Exception:
+        pass
+
     if if_IncludeSteadyState:
         if if_model_Nimrod_STFNO_global:
-            model = FNO2d_global            (modes, modes,modes, width,(T_in+T_in_steadystate),sum_vector_a_elements_i_iter,T_out,sum_vector_u_elements_i_iter,number_of_layers).cuda()
+            model = FNO2d_global            (modes, modes,modes, width,(T_in+T_in_steadystate),sum_vector_a_elements_i_iter,T_out,sum_vector_u_elements_i_iter,number_of_layers)
         else:
-            model = FNO2d_glob_orig         (modes, modes, width,(T_in+T_in_steadystate),sum_vector_a_elements_i_iter).cuda()
+            model = FNO2d_glob_orig         (modes, modes, width,(T_in+T_in_steadystate),sum_vector_a_elements_i_iter)
     else:
         if if_model_Nimrod_STFNO_global:
             if if_3D:
                 model = FNO2d_NIMRODglobal_3D   (modes, modes,modes, width,(T_in),
                                                 sum_vector_a_elements_i_iter,T_out,
                                                 sum_vector_u_elements_i_iter,number_of_layers,
-                                                input_parameter_order, 
-                                                mWidth_input_parameters, 
+                                                input_parameter_order,
+                                                mWidth_input_parameters,
                                                 nWidth_output_parameters,
-                                                if_model_jit_torchCompile).cuda()
+                                                if_model_jit_torchCompile,
+                                                factorization=factorization,
+                                                rank=rank,
+                                                implementation=ft_implementation,
+                                                quantize_last_ndims=quantize_last_ndims,
+                                                operator_type=operator_type,
+                                                dense_spatial_in=(S_r, S_theta, S_n_phi),
+                                                dense_spatial_out=(S_r, S_theta, S_n_phi),
+                                                bit_ordering=bit_ordering)
+                # Print model summary
+                print("Model Summary:")
+                # The input size should be (batch_size, S_r, S_theta, S_n_phi, channels)
+                # mWidth_input_parameters can be an int or a list/tuple; compute total channels
+                try:
+                    if isinstance(mWidth_input_parameters, (list, tuple)):
+                        channels = T_in * sum(int(x) for x in mWidth_input_parameters)
+                    else:
+                        channels = T_in * int(mWidth_input_parameters)
+                except Exception:
+                    channels = T_in * 1
+                input_size = (int(batch_size), int(S_r), int(S_theta), int(S_n_phi), int(channels))
+                # Torchinfo can allocate a CUDA sample tensor; guard to avoid OOM
+                try:
+                    summary(model, input_size=input_size, device=str(device))
+                except RuntimeError as e:
+                    if 'CUDA' in str(e).upper() or 'OOM' in str(e).upper():
+                        print('Skipping model summary due to device/memory constraint:', str(e).split('\n')[0])
+                    else:
+                        raise
             else:
                 model = FNO2d_global            (modes, modes, width,(T_in),
                                                 sum_vector_a_elements_i_iter,T_out,
@@ -222,14 +290,31 @@ def initializationTrainTestParametersFile(
                                                 input_parameter_order, 
                                                 mWidth_input_parameters, 
                                                 nWidth_output_parameters,
-                                                if_model_jit_torchCompile).cuda()
+                                                if_model_jit_torchCompile)
         else:
             if if_3D:
                 model = FNO2d_glob_orig_3D   (      modes, modes,modes, width,(T_in),
                                                 sum_vector_a_elements_i_iter,
                                                 if_model_jit_torchCompile)
             else:
-                model = FNO2d_glob_orig         (modes, modes, width,(T_in)  ,sum_vector_a_elements_i_iter).cuda()
+                model = FNO2d_glob_orig         (modes, modes, width,(T_in)  ,sum_vector_a_elements_i_iter)
+
+    # Move to device with CUDA OOM fallback
+    try:
+        model = model.to(device)
+    except RuntimeError as e:
+        if 'CUDA' in str(e).upper():
+            print('CUDA OOM or not available; falling back to CPU for the model move')
+            device = torch.device('cpu')
+            model = model.to(device)
+        else:
+            raise
+    # Confirm final model device
+    try:
+        model_dev = next(model.parameters()).device
+        print(f"Model device: {model_dev}")
+    except Exception:
+        pass
     count_params_model=count_params(model)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=iterations)
@@ -245,20 +330,26 @@ def initializationTrainTestParametersFile(
     
     if not os.path.exists('./plots_Colrs/'):
         os.makedirs('./plots_Colrs/')
-    if not os.path.exists('./data/'):
-        os.makedirs('./data/')
+    if output_base_dir is not None and not os.path.exists(output_base_dir):
+        os.makedirs(output_base_dir)
     if not os.path.exists('./plots_pmesh/'):
         os.makedirs('./plots_pmesh/')
     if not os.path.exists('./plots_pmesh_RdBu/'):
         os.makedirs('./plots_pmesh_RdBu/')
-    strn_epochs_dump_path_file1 = 'data/'+'epochs_output_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file1 = os.path.join(output_base_dir, 'epochs_output_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file1 = os.path.join('data', 'epochs_output_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file1 = strn_epochs_dump_path_file1+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file1 =strn_epochs_dump_path_file1 + "_"
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[1]):
         strn_epochs_dump_path_file1 = strn_epochs_dump_path_file1+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file1 =strn_epochs_dump_path_file1 + ".txt"
-    strn_epochs_dump_path_file2 = 'data/'+'epochs_diags_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file2 = os.path.join(output_base_dir, 'epochs_diags_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file2 = os.path.join('data', 'epochs_diags_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file2 = strn_epochs_dump_path_file2+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file2 =strn_epochs_dump_path_file2 + "_"
@@ -276,7 +367,10 @@ def initializationTrainTestParametersFile(
             ', t2 - t12mid'+'\n' ) 
     file2.write(str_file2)
     file2.close()
-    strn_epochs_dump_path_file3 = 'data/'+'epochs_diagsMaxNormRel_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file3 = os.path.join(output_base_dir, 'epochs_diagsMaxNormRel_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file3 = os.path.join('data', 'epochs_diagsMaxNormRel_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file3 = strn_epochs_dump_path_file3+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file3 =strn_epochs_dump_path_file3 + "_"
@@ -294,7 +388,10 @@ def initializationTrainTestParametersFile(
             '\n' ) 
     file3.write(str_file3)
     file3.close()
-    strn_epochs_dump_path_file4 = 'data/'+'epochs_diagsMaxNormRelList_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file4 = os.path.join(output_base_dir, 'epochs_diagsMaxNormRelList_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file4 = os.path.join('data', 'epochs_diagsMaxNormRelList_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file4 = strn_epochs_dump_path_file4+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file4 =strn_epochs_dump_path_file4 + "_"
@@ -310,7 +407,10 @@ def initializationTrainTestParametersFile(
             '\n' ) 
     file4.write(str_file4)
     file4.close()
-    strn_epochs_dump_path_file5 = 'data/'+'epochs_diagsTime_ntestZerosSize1only_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file5 = os.path.join(output_base_dir, 'epochs_diagsTime_ntestZerosSize1only_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file5 = os.path.join('data', 'epochs_diagsTime_ntestZerosSize1only_'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file5 = strn_epochs_dump_path_file5+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file5 =strn_epochs_dump_path_file5 + "_"
@@ -323,7 +423,10 @@ def initializationTrainTestParametersFile(
             '\n' ) 
     file5.write(str_file5)
     file5.close()
-    strn_epochs_dump_path_file6 = 'data/'+'epochs_diagsTime_jit_torchcompile'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__'
+    if output_base_dir is not None:
+        strn_epochs_dump_path_file6 = os.path.join(output_base_dir, 'epochs_diagsTime_jit_torchcompile'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
+    else:
+        strn_epochs_dump_path_file6 = os.path.join('data', 'epochs_diagsTime_jit_torchcompile'+str(i_fieldlist_parm_eq_vector_train_global_lst)+'__')
     for k_fieldlist_parm_eq_vector_train_global_lst_i_j, fieldlist_parm_eq_vector_train_global_lst_i_j_k in enumerate(fieldlist_parm_eq_vector_train_global_lst_i_j[0]):
         strn_epochs_dump_path_file6 = strn_epochs_dump_path_file6+fieldlist_parm_eq_vector_train_global_lst_i_j_k[0]+'_'+str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[1]) +'_' + str(fieldlist_parm_eq_vector_train_global_lst_i_j_k[2])
     strn_epochs_dump_path_file6 =strn_epochs_dump_path_file6 + "_"
@@ -341,25 +444,32 @@ def initializationTrainTestParametersFile(
             ', t2 - t12mid'+'\n' ) 
     file6.write(str_file6)
     file6.close()
-    print('Created the output dump files at ./data/')
-    return ( 
+    if output_base_dir is not None:
+        print(f'Created the output dump files at {output_base_dir}/')
+    else:
+        print('Created the output dump files at ./data/')
+    return (
         sub_fieldlist_parm_eq_vector_train_global_lst_i_ii, j_fieldlist_parm_eq_vector_train_global_lst_i,
         data_read_global,
         train_a_range,train_u_range,test_a_range,test_u_range,
         ntrain,ntest,
         S,S_r,S_theta , T_in,T_out, T_in_steadystate,
-        if_IncludeSteadyState, 
+        if_IncludeSteadyState,
         n_beg, startofpatternlist_i_file_no_in_SelectData,
         if_model_Nimrod_STFNO_global,
-        if_model_jit_torchCompile, 
+        if_model_jit_torchCompile,
         i_fieldlist_parm_eq_vector_train_global_lst, fieldlist_parm_eq_vector_train_global_lst_i_j ,
         ii_sub_fieldlist_parm_eq_vector_train_global_lst_i,
         modes, width,
         batch_size,number_of_layers, learning_rate,iterations,
-        input_parameter_order, 
-        mWidth_input_parameters, 
+        input_parameter_order,
+        mWidth_input_parameters,
         nWidth_output_parameters,
         if_3D,S_n_phi,
+    factorization_type, factorization_rank,
+    ft_implementation,
+    quantize_last_ndims,
+    operator_type,
         sum_vector_a_elements_i_iter, sum_vector_u_elements_i_iter,
         strn_epochs_dump_path_file6,
         strn_epochs_dump_path_file5,
@@ -369,6 +479,7 @@ def initializationTrainTestParametersFile(
         strn_epochs_dump_path_file1,
         train_loader, test_loader,
         model, optimizer, scheduler,
-        count_params_model,model_save_path
+        count_params_model,model_save_path,
+        output_base_dir
         )
 # exit(1)
