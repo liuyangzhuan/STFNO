@@ -67,6 +67,8 @@ def singlePDENeuralOperator(data_read_global,
         r_cntr, globl_r_begn_estmt,globl_r_end_estmt,
         n_phi_plot_count, n_phi_plot_begin_factor
         ):
+    # Ensure we use the same device as the model to avoid mismatches with the global utilities3.device
+    device = next(model.parameters()).device
     if if_3D:
         gridx = np.arange(S_r)
         gridy = np.arange(S_theta)
