@@ -1,0 +1,51 @@
+# Python bytecode / cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Distribution / build
+build/
+dist/
+*.egg-info/
+
+# PyTorch / model checkpoints
+*.pt
+*.pth
+*.ckpt
+*.t7
+model_parameter/
+
+# NumPy binaries
+*.npy
+*.npz
+
+# Experiment outputs and logs
+results/
+results_*/
+logs/
+*.log
+slurm_*.out
+slurm_*.err
+run_output.txt
+run_gpu_output.txt
+run_gpu_5ep.txt
+run_compare_submit.txt
+
+# Notebooks, editor, and OS files
+.ipynb_checkpoints/
+.pytest_cache/
+htmlcov/
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Local environment / secrets
+.env
+.envrc
+local_settings.py
