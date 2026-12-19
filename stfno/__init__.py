@@ -16,11 +16,8 @@
 
 try:
     from .qtt import QTTWeight
-    from .fourier_transform_2d_layer_factorized import FactorizedSpectralConv2d
     from .fourier_transform_3d_layer_factorized import FactorizedSpectralConv3d
-    from .dense_operator_2d import DenseOperator2d, QTTOperator2d, DenseOrQTT2DOperator
     from .dense_operator_3d import DenseOperator3d, QTTOperator3d, DenseOrQTT3DOperator
-    from .stfno_2d_swe import STFNO2d_SWE
 except ImportError:
     # Optional tensor-compression dependencies (tltorch / opt_einsum) not installed.
     pass

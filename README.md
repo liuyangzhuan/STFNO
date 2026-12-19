@@ -20,9 +20,8 @@ STFNO (Sparsified Time-dependent PDEs FNO code) is an extension of the popular F
 This branch extends STFNO with Tensor-Train (TT) and Quantized Tensor-Train (QTT) weight compression for both spectral (FFT-based) and real-space (non-FFT) neural operators:
 
 - `stfno/qtt.py`: `QTTWeight` module supporting arbitrary trailing-dimension binary folding (`quantize_last_ndims`), zero-padding for non-power-of-two sizes, and configurable bit orderings (`serial`, `interleaved`, `bitrev_interleaved`, `paired_spatial`, `paired_all`, `ch_*`, `input_interleaved`).
-- `stfno/fourier_transform_3d_layer_factorized.py` & `stfno/fourier_transform_2d_layer_factorized.py`: `FactorizedSpectralConv3d` and `FactorizedSpectralConv2d` supporting `dense`, `tt`, and `qtt` factorizations with `reconstructed` or `factorized` contraction paths.
-- `stfno/dense_operator_3d.py` & `stfno/dense_operator_2d.py`: real-space 8-way (3D) and 6-way (2D) spatial operators (`DenseOrQTT3DOperator`, `DenseOrQTT2DOperator`), enabling direct spatial operators at high resolution via QTT compression (using a transfer-matrix contraction for 2D serial ordering).
-- `stfno/stfno_2d_swe.py`: `STFNO2d_SWE` model for 2D single-variable autoregressive prediction (Shallow Water Equations benchmark).
+- `stfno/fourier_transform_3d_layer_factorized.py`: `FactorizedSpectralConv3d` supporting `dense`, `tt`, and `qtt` factorizations with `reconstructed` or `factorized` contraction paths.
+- `stfno/dense_operator_3d.py`: real-space 8-way 3D spatial operators (`DenseOperator3d`, `QTTOperator3d`, `DenseOrQTT3DOperator`), enabling direct spatial operators via QTT compression.
 - `stfno/stfno_3d.py`: `FNO2d_NIMRODglobal_3D` now accepts optional `factorization`, `rank`, `implementation`, `quantize_last_ndims`, `operator_type`, `dense_spatial_in`, `dense_spatial_out`, `bit_ordering`, and `bitrev_ax_indices` arguments (defaulting to `factorization='dense'` and `operator_type='spectral'` for backward compatibility).
 
 ## Installation
@@ -96,37 +95,6 @@ python3 examples/NIMROD3D/main.py \
     --width 14 \
     --epochs 400 \
     --output_dir results/nimrod3d_stno_qtt
-```
-
-### 2D Shallow Water Equations (SWE) Benchmark
-`examples/SWE/main.py` trains `STFNO2d_SWE` in either spectral or real-space QTT mode (set `--data_path` or the `SWE_DATA_PATH` environment variable to point to `sw2.pkl`):
-```bash
-# Spectral STFNO baseline
-python3 examples/SWE/main.py \
-    --data_path <path/to/sw2.pkl> \
-    --operator_type spectral \
-    --factorization_type dense \
-    --modes 16 --width 32 --n_layers 4 --T_in 5 --epochs 200 \
-    --output_dir results/swe_spectral_w32
-
-# Real-space 6-way QTT operator (ST-NO-2D)
-python3 examples/SWE/main.py \
-    --data_path <path/to/sw2.pkl> \
-    --operator_type real_op \
-    --factorization_type qtt \
-    --factorization_rank 16 \
-    --quantize_last_ndims 6 \
-    --width 32 --n_layers 4 --T_in 5 --epochs 400 \
-    --output_dir results/swe_realop_r16_w32
-```
-To evaluate autoregressive rollouts on a saved checkpoint:
-```bash
-python3 examples/SWE/eval_rollout.py \
-    --checkpoint results/swe_realop_r16_w32/best_model.pt \
-    --data_path <path/to/sw2.pkl> \
-    --operator_type real_op --factorization_type qtt --factorization_rank 16 \
-    --quantize_last_ndims 6 --width 32 --n_layers 4 --T_in 5 \
-    --rollout_steps 20
 ```
 
 ## Verification Tests
