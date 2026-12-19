@@ -128,7 +128,6 @@ python3 examples/SWE/eval_rollout.py \
     --quantize_last_ndims 6 --width 32 --n_layers 4 --T_in 5 \
     --rollout_steps 20
 ```
-Plotting scripts (`examples/SWE/plot_learning_curves.py`, `examples/SWE/plot_swe_slides.py`, and `Data_Logs_Tests/conference_plots/analyze_conference.py`) accept CLI paths and environment-variable overrides (`STFNO_HOME_BASE`, `STFNO_PSCRATCH`).
 
 ## Verification Tests
 Lightweight unit tests for the new operators can be run in a PyTorch environment with:
