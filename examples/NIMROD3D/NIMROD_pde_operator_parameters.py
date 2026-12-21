@@ -30,13 +30,12 @@
  
 def NIMROD_pde_operator_parameters_defination(if_2ndRunHyperDiffusivity_case, S,if_3D):
     if if_3D:
-        fieldlist_parm_lst = 'npvbj'
-        fieldlist_parm_vector_lst =[ 3,1,3,3,3] #Vector # Will consider a global array with Max. of this 
-        if if_2ndRunHyperDiffusivity_case: 
-            fieldlist_parm_eq_range=5   ## Will consider a global array with Max. of this 
-        else:
-            fieldlist_parm_eq_range=4   ## Will consider a global array with Max. of this     
-        fieldlist_parm_vector_chosen = [4,4,4,4,4] # Will consider a global array with Max. of this 
+        # Only the perturbed parts (eq0) of n, p, v and b enter the model, so only those
+        # 10 files (data/<field>_eq0_vec<k>.hdf5) are read.
+        fieldlist_parm_lst = 'npvb'
+        fieldlist_parm_vector_lst =[ 3,1,3,3] #Vector # Will consider a global array with Max. of this
+        fieldlist_parm_eq_range=1   ## eq0 = perturbation
+        fieldlist_parm_vector_chosen = [4,4,4,4] # Will consider a global array with Max. of this
         fieldlist_parm_eq_vector_train_global_lst  =\
             [   
                 [

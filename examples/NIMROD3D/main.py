@@ -98,7 +98,7 @@ def parse_arguments():
     parser.add_argument('--seed', type=int, default=0,
                        help='Random seed for reproducibility (default: 0)')
     parser.add_argument('--data_path', type=str, default=None,
-                       help='Optional override path to NIMROD HDF5 data directory')
+                       help='Folder of the NIMROD 3D dataset, i.e. the folder that contains data/')
 
     return parser.parse_args()
 
@@ -276,6 +276,10 @@ else:
 
 if args.data_path is not None:
     path_data_read = args.data_path
+path_data_read = os.path.join(path_data_read, '')  # the reader appends 'data/<field>_eq0_vec<k>.hdf5'
+if not os.path.isdir(os.path.join(path_data_read, 'data')):
+    sys.exit(f"NIMROD data not found: {path_data_read}data/ does not exist. Download the 3D dataset "
+             "(see 'NIMROD3D data' in README.md) and pass its folder with --data_path.")
 
 print(' Reading h5py data from the path:',path_data_read)
 
